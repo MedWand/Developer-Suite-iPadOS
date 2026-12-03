@@ -6,8 +6,7 @@ import MedWandSDK
 /// View model for the camera workflow: choose a mode (off, dermatoscope or otoscope), watch the live preview,
 /// adjust the LED and the otoscope view, and capture stills.
 ///
-/// The SDK draws the live preview into ``previewLayer``, which `CameraView` shows (Windows' `Image` preview target is a
-/// `CameraLayerHandle` here). Captured stills arrive on the camera module's `recordedFrameReady` callback, which the SDK
+/// The SDK draws the live preview into ``previewLayer``, which `CameraView` shows . Captured stills arrive on the camera module's `recordedFrameReady` callback, which the SDK
 /// calls off the main actor, so it hops to the main actor to update state. The SDK turns a frame into a `CGImage`; this
 /// app encodes it as PNG and saves it in the app's Documents folder, under `camera-captures`. The SDK never asks for camera permission, so this view model does before
 /// it starts a preview.
@@ -66,7 +65,7 @@ final class CameraViewModel: ObservableObject {
         pendingLedIntensity = nil
         hideLedControl()
         if cameraMode != .off {
-            Task { try? await controller.stopSensor() }
+            Task { await controller.stopSensor() }
         }
         cameraMode = .off
         previewLayer.contents = nil
@@ -226,7 +225,7 @@ final class CameraViewModel: ObservableObject {
         updateStatus("Stopping")
         startTask?.cancel(); startTask = nil
         Task {
-            try? await controller.stopSensor()
+            await controller.stopSensor()
             isStarting = false
             isStopping = false
             cameraMode = .off

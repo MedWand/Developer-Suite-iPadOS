@@ -13,7 +13,7 @@ struct PulseOximeterView: View {
             VStack(spacing: 0) {
                 ReadingBorder(text: viewModel.lastReading?.spo2.map { "\($0)%" } ?? "—")
                 Rectangle()
-                    .fill(AndroidPalette.controlDarkDark)
+                    .fill(AppPalette.controlDarkDark)
                     .frame(height: 5)
                 ReadingBorder(text: viewModel.lastReading?.pulseRate.map { "\($0) BPM" } ?? "—")
             }

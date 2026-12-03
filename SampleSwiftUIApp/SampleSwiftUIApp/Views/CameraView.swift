@@ -55,7 +55,7 @@ struct CameraView: View {
                         .frame(height: 44)
                         .padding(.vertical, 6)
                     } else {
-                        // A camera whose LED is only on or off: a button, as on Android.
+                        // A camera whose LED is only on or off.
                         let ledOn = viewModel.ledSliderValue > 0
                         panelLabel("White LED: \(ledOn ? "On" : "Off")")
                         controlButton(symbol: ledOn ? "lightbulb.fill" : "lightbulb",
@@ -95,7 +95,7 @@ struct CameraView: View {
         }
         .frame(width: 150)
         .frame(maxHeight: .infinity)
-        .background(AndroidPalette.buttonFace)
+        .background(AppPalette.buttonFace)
     }
 
     // A heading or caption in the Controls panel. The color is set explicitly: the panel is white, and the default text
@@ -103,7 +103,7 @@ struct CameraView: View {
     private func panelLabel(_ text: String, size: CGFloat = 14, weight: Font.Weight = .regular) -> some View {
         Text(text)
             .font(.system(size: size, weight: weight))
-            .foregroundStyle(AndroidPalette.controlText)
+            .foregroundStyle(AppPalette.controlText)
     }
 
     // A button for the Controls panel, at least 56 x 56 points. It repeats while held unless `repeats` is false. Disabled
@@ -124,7 +124,7 @@ struct CameraView: View {
                      : viewModel.isStarting ? "Starting camera preview..."
                      : "Select Dermatoscope or Otoscope")
                     .font(.system(size: 18))
-                    .foregroundStyle(AndroidPalette.controlDark)
+                    .foregroundStyle(AppPalette.controlDark)
                     .multilineTextAlignment(.center)
                     .padding(24)
             }
@@ -142,7 +142,7 @@ struct CameraView: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
-                .background(AndroidPalette.highlight)
+                .background(AppPalette.highlight)
 
             modeButton(.off, icon: "none_hover", label: "Off")
             modeButton(.dermatoscope, icon: "dermatoscope_hover", label: "Dermatoscope")
@@ -153,7 +153,7 @@ struct CameraView: View {
         .padding(7)
         .frame(width: 118)
         .frame(maxHeight: .infinity)
-        .background(AndroidPalette.controlDark)
+        .background(AppPalette.controlDark)
     }
 
     // One button of the Modes panel. Outlined in red when selected, and grayed while a mode change is in progress.
@@ -169,7 +169,7 @@ struct CameraView: View {
                     .frame(width: 56, height: 46)
                 Text(label)
                     .font(.system(size: 11))
-                    .foregroundStyle(AndroidPalette.controlText)
+                    .foregroundStyle(AppPalette.controlText)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
@@ -237,10 +237,10 @@ private struct CameraRepeatButton: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 20, weight: .semibold))
-            .foregroundStyle(isEnabled ? AndroidPalette.controlText : AndroidPalette.actionButtonDisabled)
+            .foregroundStyle(isEnabled ? AppPalette.controlText : AppPalette.actionButtonDisabled)
             .frame(minWidth: 56, minHeight: 56)
-            .background(isPressed ? AndroidPalette.controlDark : AndroidPalette.buttonFace)
-            .overlay(Rectangle().strokeBorder(isEnabled ? Color.black : AndroidPalette.actionButtonDisabled, lineWidth: 1))
+            .background(isPressed ? AppPalette.controlDark : AppPalette.buttonFace)
+            .overlay(Rectangle().strokeBorder(isEnabled ? Color.black : AppPalette.actionButtonDisabled, lineWidth: 1))
             .contentShape(Rectangle())
             .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 20, perform: {}, onPressingChanged: { pressing in
                 if pressing { press() } else { release() }
@@ -293,8 +293,8 @@ private struct LedSlider: UIViewRepresentable {
         let slider = StepSlider()
         slider.minimumValue = 0
         slider.isContinuous = true
-        slider.minimumTrackTintColor = UIColor(AndroidPalette.highlight)
-        slider.thumbTintColor = UIColor(AndroidPalette.highlight)
+        slider.minimumTrackTintColor = UIColor(AppPalette.highlight)
+        slider.thumbTintColor = UIColor(AppPalette.highlight)
         slider.accessibilityLabel = "White LED"
         slider.addTarget(context.coordinator, action: #selector(Coordinator.valueChanged(_:)), for: .valueChanged)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.touchDown(_:)), for: .touchDown)
@@ -339,18 +339,18 @@ private struct LedSlider: UIViewRepresentable {
 
         init(_ parent: LedSlider) { self.parent = parent }
 
-        @objc func valueChanged(_ slider: UISlider) {
+        @MainActor @objc func valueChanged(_ slider: UISlider) {
             let whole = Int(slider.value.rounded())
             guard whole != lastWhole else { return }
             lastWhole = whole
             parent.onChange(whole)
         }
 
-        @objc func touchDown(_ slider: UISlider) {
+        @MainActor @objc func touchDown(_ slider: UISlider) {
             parent.onEditingChanged(true)
         }
 
-        @objc func touchUp(_ slider: UISlider) {
+        @MainActor @objc func touchUp(_ slider: UISlider) {
             slider.value = slider.value.rounded()
             parent.onEditingChanged(false)
         }

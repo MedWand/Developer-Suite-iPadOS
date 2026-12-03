@@ -12,7 +12,7 @@ import SwiftUI
 /// - ``ContentView`` is the shell: startup notice, connecting screen, then toolbar, workflow and status bar.
 ///   Each workflow has its own view (``ThermometerView``, ``PulseOximeterView``, ``StethoscopeView``,
 ///   ``CameraView``, ``EcgView``) built on the shared chrome in ``WorkflowScaffold``.
-/// - ``AndroidPalette`` holds the fixed colors every view uses.
+/// - ``AppPalette`` holds the fixed colors every view uses.
 ///
 /// ## Startup
 ///
@@ -27,7 +27,9 @@ struct SampleSwiftUIAppApp: App {
         WindowGroup {
             Group {
                 if let appViewModel {
-                    ContentView(appViewModel: appViewModel)
+                    // A new view model (after a firmware update) gets a new view, so no state carries over.
+                    ContentView(appViewModel: appViewModel, replaceAppViewModel: { self.appViewModel = $0 })
+                        .id(ObjectIdentifier(appViewModel))
                 } else {
                     ProgressView("Loading…")
                         .task {

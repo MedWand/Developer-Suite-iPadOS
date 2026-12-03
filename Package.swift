@@ -10,19 +10,10 @@ let package = Package(
     dependencies: [],
     targets: [
         .binaryTarget(name: "MedWandSDKBinary", path: "Frameworks/MedWandSDK.xcframework"),
-        .binaryTarget(name: "MedWandLicenseBinary", path: "Frameworks/MedWandLicense.xcframework"),
-        .binaryTarget(name: "CDCDriverInterfaceBinary", path: "Frameworks/CDCDriverInterface.xcframework"),
-        .binaryTarget(name: "CDCDriverInterfacePrivateBinary", path: "Frameworks/CDCDriverInterface_Private.xcframework"),
         .target(
             name: "MedWandSDKGlue",
-            dependencies: [
-                "MedWandSDKBinary",
-                "MedWandLicenseBinary",
-                "CDCDriverInterfaceBinary",
-                "CDCDriverInterfacePrivateBinary"
-            ],
-            path: "Sources/MedWandSDKGlue",
-            swiftSettings: [.interoperabilityMode(.Cxx)]
+            dependencies: ["MedWandSDKBinary"],
+            path: "Sources/MedWandSDKGlue"
         )
     ]
 )

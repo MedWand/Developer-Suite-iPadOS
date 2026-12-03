@@ -12,21 +12,21 @@ struct StartupNoticeView: View {
             Text(Self.message)
                 .font(.system(size: 24))
                 .lineSpacing(8)
-                .foregroundStyle(AndroidPalette.controlText)
+                .foregroundStyle(AppPalette.controlText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
 
             Button(action: onAccept) {
                 Text("Continue")
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(AndroidPalette.buttonHighlight)
+                    .foregroundStyle(AppPalette.buttonHighlight)
                     .frame(width: 220, height: 56)
             }
-            .background(AndroidPalette.actionButtonIdle)
+            .background(AppPalette.actionButtonIdle)
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AndroidPalette.controlDark)
+        .background(AppPalette.controlDark)
     }
 }

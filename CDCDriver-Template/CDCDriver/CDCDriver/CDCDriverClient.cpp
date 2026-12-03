@@ -63,7 +63,9 @@ struct CDCDriverClient_IVars
     IOBufferMemoryDescriptor *receivedDataTransferBuffer = nullptr;
     IOBufferMemoryDescriptor *transmitDataTransferBuffer = nullptr;
 
-    uint8_t bufferSegmentIndex;
+    // Where the next read is copied in the shared receive buffer. Reads are packed one after another at their real
+    // length and wrap to the start when the next one would not fit.
+    uint64_t receiveWriteOffset = 0;
 };
 
 bool
@@ -116,6 +118,12 @@ kern_return_t IMPL(CDCDriverClient, Stop)
 
     os_log(OS_LOG_DEFAULT, "[DriverClient] Stop");
 
+    // The app closed its connection, or ended: reading stops and DTR is lowered, as when a serial port is closed.
+    // The driver clears the interface when it is stopping itself.
+    if (ivars->interface != nullptr) {
+        ivars->interface->appDisconnected(this);
+    }
+
     ret = Stop(provider, SUPERDISPATCH);
 
     if (ret != kIOReturnSuccess) {
@@ -133,6 +141,8 @@ CDCDriverClient::free()
     OSSafeReleaseNULL(ivars->receivedDataTransferBuffer);
     OSSafeReleaseNULL(ivars->transmitDataTransferBuffer);
     OSSafeReleaseNULL(ivars->receivedDataCallbackAction);
+    OSSafeReleaseNULL(ivars->dispatchQueue);
+    IOSafeDeleteNULL(ivars, CDCDriverClient_IVars, 1);
 
     super::free();
 }
@@ -145,12 +155,25 @@ void CDCDriverClient::dataWasReceived(IOBufferMemoryDescriptor *bufferDescriptor
         return;
     }
     
-    uint64_t bufferSegmentStartIndex = ivars->bufferSegmentIndex * 64;
-    uint64_t asyncData[2] = { bufferSegmentStartIndex, actualByteCount };
     auto inputData = CDCDriverUtilities::GetRawIOBuffer(bufferDescriptor);
     auto outputData = CDCDriverUtilities::GetRawIOBuffer(ivars->receivedDataTransferBuffer);
-    memcpy((uint8_t *)outputData.bytes + bufferSegmentStartIndex, inputData.bytes, inputData.length);
-    ivars->bufferSegmentIndex = ((ivars->bufferSegmentIndex + 1) % (outputData.length / 64));
+    if (inputData.bytes == nullptr || outputData.bytes == nullptr) {
+        return;
+    }
+
+    // Copy only the bytes this read received, never more than the read buffer or the shared buffer holds, so a read
+    // neither overwrites the one before it nor runs past the end of the shared buffer.
+    uint64_t byteCount = actualByteCount;
+    if (byteCount > inputData.length) { byteCount = inputData.length; }
+    if (byteCount > outputData.length) { byteCount = outputData.length; }
+    if (ivars->receiveWriteOffset + byteCount > outputData.length) {
+        ivars->receiveWriteOffset = 0;
+    }
+
+    uint64_t startIndex = ivars->receiveWriteOffset;
+    uint64_t asyncData[2] = { startIndex, byteCount };
+    memcpy((uint8_t *)outputData.bytes + startIndex, inputData.bytes, byteCount);
+    ivars->receiveWriteOffset = startIndex + byteCount;
     AsyncCompletion(ivars->receivedDataCallbackAction, kIOReturnSuccess, asyncData, 2);
 }
 
@@ -299,6 +322,11 @@ kern_return_t CDCDriverClient::HandleSendData(void* reference, IOUserClientMetho
 
     if (numBytesToSend <= 0) {
         return kIOReturnBadArgument;
+    }
+
+    // The driver clears the interface when it stops.
+    if (ivars->interface == nullptr) {
+        return kIOReturnNotAttached;
     }
 
     return ivars->interface->sendData(ivars->transmitDataTransferBuffer, (uint32_t)numBytesToSend);

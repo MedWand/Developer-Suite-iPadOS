@@ -2,7 +2,7 @@
 
 This is the DriverKit system extension that talks to MedWand hardware over USB at the driver level. It ships as source, not a compiled binary, because Apple's code-signing model requires a system extension's bundle identifier to be nested under, and signed by the same team as, the app that embeds it — a compiled `.dext` built under MedWand's own team cannot simply be dropped into your app. You need to rebuild, re-sign, and embed this yourself.
 
-**Version pairing:** this template is paired with a specific `MedWandSDK` release via the wire-format contract in `MedWandSDK/Sources/CDCDriverWireFormat/` (see below). This copy was extracted for `MedWandSDK` release `0.0.0-3`, and the project's version (`MARKETING_VERSION` 0.0.0, `CURRENT_PROJECT_VERSION` 3) carries the same numbers. Check that the wire-format files match before combining it with a different `MedWandSDK` release.
+**Version pairing:** this template is paired with a specific `MedWandSDK` release via the wire-format contract in `MedWandSDK/Sources/CDCDriverWireFormat/` (see below). This copy was extracted for `MedWandSDK` release `3.0.2-1`, and the project's version (`MARKETING_VERSION` 3.0.2, `CURRENT_PROJECT_VERSION` 1) carries the same numbers. Check that the wire-format files match before combining it with a different `MedWandSDK` release.
 
 ## Do not modify
 

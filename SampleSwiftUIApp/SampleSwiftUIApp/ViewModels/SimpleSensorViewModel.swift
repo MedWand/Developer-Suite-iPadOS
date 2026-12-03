@@ -22,11 +22,11 @@ final class SimpleSensorViewModel: ObservableObject {
 
     // How to start and stop this sensor. Supplied by `AppViewModel`.
     private let start: () async -> Bool
-    private let stop: () async throws -> Void
+    private let stop: () async -> Void
 
     init(
         start: @escaping () async -> Bool,
-        stop: @escaping () async throws -> Void
+        stop: @escaping () async -> Void
     ) {
         self.start = start
         self.stop = stop
@@ -50,7 +50,7 @@ final class SimpleSensorViewModel: ObservableObject {
     /// disconnects.
     func deactivate() {
         if actionState == .busy {
-            Task { try? await stop() }
+            Task { await stop() }
         }
         actionState = .idle
         lastReading = nil
@@ -89,11 +89,8 @@ final class SimpleSensorViewModel: ObservableObject {
     private func stopSensor() {
         actionState = .disabled
         Task {
-            do {
-                try await stop()
-            } catch {
-                statusMessage = "Error: \(error.localizedDescription)"
-            }
+            // Does not throw; a stop command that cannot be sent is reported through the device error callback.
+            await stop()
             actionState = .idle
             statusMessage = "Ready"
         }

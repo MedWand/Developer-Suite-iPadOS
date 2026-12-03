@@ -78,12 +78,14 @@ IMPL(CDCDriver, Start)
     
     os_log(OS_LOG_DEFAULT, "[Driver] Searching for CDC Interface");
     for (size_t i=0; i<numConfigs; i++) {
+        // The interface takes the copied descriptor and frees it when it is deleted.
         auto configDesc = ivars->device->CopyConfigurationDescriptor(i);
         auto cdcInterface = new USBCDCInterface{this, ivars->device, configDesc};
         if (cdcInterface->is_valid()) {
             ivars->cdcInterface = cdcInterface;
             break;
         }
+        delete cdcInterface;
     }
     
     __Require(nullptr != ivars->cdcInterface, Exit, "[Driver] Device not CDC compliant");
@@ -108,8 +110,9 @@ IMPL(CDCDriver, Start)
     ret = ivars->cdcInterface->openDataEndpoints();
     __Require(kIOReturnSuccess == ret, Exit, "[Driver] Unable to open control interface");
 
-    os_log(OS_LOG_DEFAULT, "[Driver] Setting DTR high");
-    ret = ivars->cdcInterface->setDTRHigh(true);
+    // DTR stays low, and nothing is read, until an app connects: see USBCDCInterface::appConnected().
+    os_log(OS_LOG_DEFAULT, "[Driver] Setting DTR low until an app connects");
+    ret = ivars->cdcInterface->setDTRHigh(false);
     __Require(kIOReturnSuccess == ret, Exit, "[Driver] Unable to set DTR line");
 
     os_log(OS_LOG_DEFAULT, "[Driver] Setting name");
@@ -133,36 +136,53 @@ Exit:
 kern_return_t
 IMPL(CDCDriver, Stop)
 {
-    kern_return_t ret = kIOReturnSuccess;
-
     os_log(OS_LOG_DEFAULT, "[Driver] Stop beginning.");
 
-    if (ivars->cdcInterface != nullptr) {
-        ret = ivars->cdcInterface->close();
+    // From here on the app's connection must not send through the interface.
+    if (ivars->client != nullptr) {
+        ivars->client->setInterface(nullptr);
+    }
+
+    USBCDCInterface *cdcInterface = ivars->cdcInterface;
+    OSAction *readAction = (cdcInterface != nullptr) ? cdcInterface->getReadAction() : nullptr;
+
+    // Ends the pending read and closes the data interface. No read is started afterwards.
+    if (cdcInterface != nullptr) {
+        kern_return_t ret = cdcInterface->stop();
         if (ret != kIOReturnSuccess) {
             os_log(OS_LOG_DEFAULT, "[Driver] Error closing cdc interface: 0x%08x", ret);
         }
     }
 
-    os_log(OS_LOG_DEFAULT, "[Driver] Stopping");
-    ret = ivars->device->Close(this, 0);
+    // Closes the device and passes the stop on. DriverKit may free this object once super's Stop is called, so
+    // nothing may touch it afterwards. The interface is deleted in free(), after every read completion has run.
+    void (^finishStop)(void) = ^{
+        os_log(OS_LOG_DEFAULT, "[Driver] Stopping");
+        if (ivars->device != nullptr) {
+            kern_return_t ret = ivars->device->Close(this, 0);
+            if (ret != kIOReturnSuccess) {
+                os_log(OS_LOG_DEFAULT, "[Driver] Error closing device: 0x%08x", ret);
+            }
+        }
+        os_log(OS_LOG_DEFAULT, "[Driver] Stop finished.");
+        kern_return_t ret = Stop(provider, SUPERDISPATCH);
+        if (ret != kIOReturnSuccess) {
+            os_log(OS_LOG_DEFAULT, "[Driver] Error in super Stop: 0x%08x", ret);
+        }
+    };
+
+    if (readAction == nullptr) {
+        finishStop();
+        return kIOReturnSuccess;
+    }
+
+    // The handler runs once no read completion can still run, so the read buffer and the interface outlive them all.
+    kern_return_t ret = readAction->Cancel(finishStop);
     if (ret != kIOReturnSuccess) {
-        os_log(OS_LOG_DEFAULT, "[Driver] Error closing device: 0x%08x", ret);
+        os_log(OS_LOG_DEFAULT, "[Driver] Error cancelling the read action: 0x%08x", ret);
+        finishStop();
     }
-    
-    ret = Stop(provider, SUPERDISPATCH);
-    if (ret != kIOReturnSuccess) {
-        os_log(OS_LOG_DEFAULT, "[Driver] Error closing device: 0x%08x", ret);
-    }
-
-    if (ivars->cdcInterface) {
-        delete ivars->cdcInterface;
-        ivars->cdcInterface = nullptr;
-    }
-
-    os_log(OS_LOG_DEFAULT, "[Driver] Stop finished.");
-
-    return ret;
+    return kIOReturnSuccess;
 }
 
 void
@@ -206,6 +226,9 @@ kern_return_t IMPL(CDCDriver, NewUserClient)
     ivars->client = OSDynamicCast(CDCDriverClient, client);
     ivars->client->retain();   // ✅ CDCDriver now owns its own reference
     ivars->client->setInterface(ivars->cdcInterface);
+    if (ivars->cdcInterface != nullptr) {
+        ivars->cdcInterface->appConnected(ivars->client);
+    }
 
     os_log(OS_LOG_DEFAULT, "[Driver] NewUserClient() - Finished.");
 
@@ -213,20 +236,42 @@ Exit:
     return ret;
 }
 
+// Whether a read's status means the read was cancelled or the device is gone, so no further read is started. A read
+// that ends with a timeout (one every 100 ms while the MedWand is quiet) or an error the device can recover from is
+// started again.
+static bool readEndedForGood(IOReturn status)
+{
+    switch (status) {
+        case kIOReturnAborted:
+        case kIOReturnNoDevice:
+        case kIOReturnNotAttached:
+        case kIOReturnNotResponding:
+        case kIOReturnOffline:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void IMPL(CDCDriver, ReadComplete)
 {
+    auto cdcInterface = ivars->cdcInterface;
+    if (cdcInterface == nullptr) {
+        return;
+    }
+
+    cdcInterface->noteReadCompleted();
+
     // Get the read buffer
-    auto readDataBuffer = ivars->cdcInterface->GetReadBuffer(status, actualByteCount, completionTimestamp);
+    auto readDataBuffer = cdcInterface->GetReadBuffer(status, actualByteCount, completionTimestamp);
     if (actualByteCount > 0) {
-        os_log(OS_LOG_DEFAULT, "[Driver] Got %u bytes of data!", actualByteCount);
-        auto rawBuffer = CDCDriverUtilities::GetRawIOBuffer(readDataBuffer);
-        for (int i=0; i<rawBuffer.length; i++) {
-            os_log(OS_LOG_DEFAULT, "[Driver] Buffer[%i] = '%x' ", i, ((uint8_t *)rawBuffer.bytes)[i]);
-        }
         if (ivars->client != nullptr) {
             ivars->client->dataWasReceived(readDataBuffer, actualByteCount);
         }
     }
-    // Poll for next incoming data
-    ivars->cdcInterface->pollForData();
+    // Poll for next incoming data, unless the driver is stopping, the device is gone or no app is connected.
+    if (cdcInterface->isStopping() || readEndedForGood(status) || !cdcInterface->isAppConnected()) {
+        return;
+    }
+    cdcInterface->pollForData();
 }
