@@ -1,0 +1,541 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
+// swift-module-flags: -target arm64-apple-ios18.0 -enable-objc-interop -enable-library-evolution -language-mode 6 -O -enable-experimental-feature DebugDescriptionMacro -module-name MedWandSDK -package-name medwandsdk
+// swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=swift-6 -interface-compiler-version 6.4.2
+import AVFoundation
+import CommonCrypto
+import CoreGraphics
+import CoreMedia
+import CoreVideo
+import CryptoKit
+import Foundation
+import ImageIO
+import QuartzCore
+import Swift
+import Synchronization
+import UniformTypeIdentifiers
+import _Concurrency
+import _StringProcessing
+import _SwiftConcurrencyShims
+import os.log
+import os
+public enum CameraMode : Swift::Sendable, Swift::Equatable {
+  case off
+  case dermatoscope
+  case otoscope
+  public static func == (a: MedWandSDK::CameraMode, b: MedWandSDK::CameraMode) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public enum MedWandDeviceState : Swift::Sendable, Swift::Equatable {
+  case notFound
+  case notConnected
+  case connecting
+  case connected
+  case initializing
+  case initialized
+  case disconnecting
+  case firmwareUpdateRequired
+  case error
+  public static func == (a: MedWandSDK::MedWandDeviceState, b: MedWandSDK::MedWandDeviceState) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public enum StethoscopeFilter : Swift::Sendable, Swift::Equatable {
+  case off
+  case heart
+  case lungs
+  case bowel
+  public static func == (a: MedWandSDK::StethoscopeFilter, b: MedWandSDK::StethoscopeFilter) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public enum MedWandGeneration : Swift::Sendable, Swift::Equatable {
+  case generation1
+  case generation2
+  case unknown
+  case notReady
+  public static func == (a: MedWandSDK::MedWandGeneration, b: MedWandSDK::MedWandGeneration) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public enum LicenseState : Swift::Sendable, Swift::Equatable {
+  case invalid
+  case expired
+  case expiring
+  case invalidFeature
+  public static func == (a: MedWandSDK::LicenseState, b: MedWandSDK::LicenseState) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public enum MedWandErrorCode : Swift::Sendable, Swift::Hashable {
+  case generic
+  case deviceNotFound
+  case serialPortConnectionError
+  case serialPortOpenError
+  case serialPortError
+  case serialPortClosedError
+  case serialPortTransmitError
+  case serialPortNotification
+  case notInitialized
+  case licenseInvalid
+  case moduleNotFound
+  case sensorAlreadyActive
+  case firmwareUpdateRequired(current: MedWandSDK::Version, required: MedWandSDK::Version)
+  public static func == (a: MedWandSDK::MedWandErrorCode, b: MedWandSDK::MedWandErrorCode) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public struct MedWandDeviceError : Swift::Error, Swift::Sendable, Swift::Equatable {
+  public let code: MedWandSDK::MedWandErrorCode
+  public let message: Swift::String
+  public init(code: MedWandSDK::MedWandErrorCode, message: Swift::String = "")
+  public static func == (a: MedWandSDK::MedWandDeviceError, b: MedWandSDK::MedWandDeviceError) -> Swift::Bool
+}
+extension MedWandSDK::MedWandDeviceError : Foundation::LocalizedError {
+  public var errorDescription: Swift::String? {
+    get
+  }
+}
+public struct MedWandReading : Swift::Sendable, Swift::Equatable {
+  public var timeStamp: Foundation::Date
+  public var status: Swift::String?
+  public var index: Swift::Int
+  public var count: Swift::Int
+  public var sensorType: Swift::String?
+  public var tempAmbient: Swift::String?
+  public var tempObject: Swift::String?
+  public var pulseRate: Swift::String?
+  public var spo2: Swift::String?
+  public var ecgData: Swift::String?
+  public init(timeStamp: Foundation::Date = .distantPast, status: Swift::String? = nil, index: Swift::Int = 0, count: Swift::Int = 0, sensorType: Swift::String? = nil, tempAmbient: Swift::String? = nil, tempObject: Swift::String? = nil, pulseRate: Swift::String? = nil, spo2: Swift::String? = nil, ecgData: Swift::String? = nil)
+  public static func == (a: MedWandSDK::MedWandReading, b: MedWandSDK::MedWandReading) -> Swift::Bool
+}
+public enum MedWandReadingState : Swift::Sendable, Swift::Equatable {
+  case stopped
+  case starting
+  case started
+  case reading
+  case recording
+  case stopping
+  case error
+  public static func == (a: MedWandSDK::MedWandReadingState, b: MedWandSDK::MedWandReadingState) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public enum MedWandSensor : Swift::String, Swift::Sendable, Swift::Equatable {
+  case none
+  case thermometer
+  case pulseOximeter
+  case ecg
+  case stethoscope
+  case otoscope
+  public init?(rawValue: Swift::String)
+  public typealias RawValue = Swift::String
+  public var rawValue: Swift::String {
+    get
+  }
+}
+public enum UpdaterState : Swift::Sendable, Swift::Equatable, Swift::CaseIterable {
+  case reconnecting
+  case initializing
+  case erasing
+  case programming
+  case reading
+  case verifying
+  case committing
+  case complete
+  public static func == (a: MedWandSDK::UpdaterState, b: MedWandSDK::UpdaterState) -> Swift::Bool
+  public typealias AllCases = [MedWandSDK::UpdaterState]
+  nonisolated public static var allCases: [MedWandSDK::UpdaterState] {
+    get
+  }
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+@_hasMissingDesignatedInitializers public actor FirmwareController {
+  nonisolated public var firmwareStateChanged: (@Sendable (MedWandSDK::UpdaterState) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var firmwareProgressChanged: (@Sendable (Swift::Int) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var firmwareError: (@Sendable (MedWandSDK::MedWandDeviceError) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var deviceErrorReceived: (@Sendable (MedWandSDK::MedWandDeviceError) -> Swift::Void)? {
+    get
+    set
+  }
+  public convenience init(serialPortProvider: any MedWandSDK::SerialPortProvider)
+  @objc deinit
+  public func start() async -> Swift::Bool
+  public func shutdown() async
+  @_semantics("defaultActor") nonisolated final public var unownedExecutor: _Concurrency::UnownedSerialExecutor {
+    get
+  }
+}
+public enum FocusMode : Swift::Sendable, Swift::Equatable {
+  case none
+  case auto
+  case manual
+  public static func == (a: MedWandSDK::FocusMode, b: MedWandSDK::FocusMode) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+public struct FocusInfo : Swift::Sendable, Swift::Equatable {
+  public let hasAutoFocus: Swift::Bool
+  public let hasManualFocus: Swift::Bool
+  public let focusMinimum: Swift::Int
+  public let focusMaximum: Swift::Int
+  public static func == (a: MedWandSDK::FocusInfo, b: MedWandSDK::FocusInfo) -> Swift::Bool
+}
+public enum MicrophoneMode : Swift::Sendable, Swift::Equatable {
+  case off
+  case heart
+  case lungs
+  case bowel
+  public static func == (a: MedWandSDK::MicrophoneMode, b: MedWandSDK::MicrophoneMode) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+@_hasMissingDesignatedInitializers public actor MedWandController {
+  nonisolated public var onLicenseError: (@Sendable (MedWandSDK::LicenseState) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var onDeviceStateChanged: (@Sendable (MedWandSDK::MedWandDeviceState) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var onDeviceError: (@Sendable (MedWandSDK::MedWandDeviceError) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var onReadingStateChanged: (@Sendable (MedWandSDK::MedWandReadingState) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var onReadingReceived: (@Sendable (MedWandSDK::MedWandReading) -> Swift::Void)? {
+    get
+    set
+  }
+  nonisolated public var onLedIntensityChanged: (@Sendable (Swift::Int) -> Swift::Void)? {
+    get
+    set
+  }
+  final public let kCameraIsNotAvailable: Swift::Int
+  public var isLicenseValid: Swift::Bool {
+    get
+  }
+  public var comPort: Swift::String? {
+    get
+  }
+  final public let deviceName: Swift::String
+  public var deviceState: MedWandSDK::MedWandDeviceState {
+    get
+  }
+  public var readingState: MedWandSDK::MedWandReadingState {
+    get
+  }
+  public var isConnected: Swift::Bool {
+    get
+  }
+  public var isInitialized: Swift::Bool {
+    get
+  }
+  public var licenseInfo: Swift::String {
+    get
+  }
+  public var canUseCamera: Swift::Bool {
+    get
+  }
+  public var canUseEcg: Swift::Bool {
+    get
+  }
+  public var canUseStethoscope: Swift::Bool {
+    get
+  }
+  public var vendorId: Swift::String? {
+    get async
+  }
+  public var productId: Swift::String? {
+    get async
+  }
+  public var lastReading: MedWandSDK::MedWandReading {
+    get
+  }
+  public var activeSensor: MedWandSDK::MedWandSensor {
+    get
+  }
+  public var ledIntensity: Swift::Int {
+    get
+  }
+  public var firmwareVersion: MedWandSDK::Version? {
+    get
+  }
+  public var deviceId: Swift::String {
+    get
+  }
+  public var udi: Swift::String {
+    get
+  }
+  public var generation: MedWandSDK::MedWandGeneration {
+    get
+  }
+  public convenience init(serialPortProvider: any MedWandSDK::SerialPortProvider)
+  @objc deinit
+  public func shutdown() async
+  public func findFirstDevice() throws
+  public func construct(license: Swift::String, publicKey: Swift::String)
+  public func configure(ecgLayer: MedWandSDK::ECGLayerHandle? = nil) async
+  public func connect() async throws
+  public func initialize() async throws
+  public func checkFirmwareVersion() async throws
+  public func isBootloaderMode(forceCheck: Swift::Bool = false) async -> Swift::Bool
+  public func disconnect() async
+  @discardableResult
+  public func startThermometer() async -> Swift::Bool
+  @discardableResult
+  public func startPulseOximeter() async -> Swift::Bool
+  @discardableResult
+  public func startEcg() async throws -> Swift::Bool
+  public func setCameraMode(_ mode: MedWandSDK::CameraMode, previewTarget: any MedWandSDK::CameraPreviewTarget) async throws -> Swift::Bool
+  @discardableResult
+  public func setCameraLedIntensity(_ value: Swift::Int) async -> Swift::Bool
+  public func startRecording() async
+  public func stopRecording() async
+  @discardableResult
+  public func stopSensor() async -> Swift::Bool
+  public var hasValidStethoscope: Swift::Bool {
+    get
+  }
+  public var stethoscopeIsMonitoring: Swift::Bool {
+    get async
+  }
+  public var stethoscope: (any MedWandSDK::StethoscopeModule)? {
+    get
+  }
+  public var stethoscopeModel: Swift::String {
+    get async
+  }
+  public var stethoscopeMode: MedWandSDK::MicrophoneMode {
+    get async
+  }
+  public func stethoscopeWavFromCapture(bytes: Foundation::Data) async -> Swift::String?
+  @discardableResult
+  public func setStethoscopeMode(_ microphoneMode: MedWandSDK::MicrophoneMode) async throws -> Swift::Bool
+  @discardableResult
+  public func setStethoscopeMode(_ microphoneMode: MedWandSDK::MicrophoneMode, speakerName: Swift::String?) async throws -> Swift::Bool
+  public var hasValidOtoscope: Swift::Bool {
+    get
+  }
+  public var camera: (any MedWandSDK::CameraModule)? {
+    get
+  }
+  public var cameraIsMonitoring: Swift::Bool {
+    get async
+  }
+  public var cameraModel: Swift::String {
+    get async
+  }
+  public var cameraMode: MedWandSDK::CameraMode {
+    get async
+  }
+  public var cameraHasOnTimer: Swift::Bool {
+    get async
+  }
+  public var cameraOnTimeMax: Swift::Int {
+    get async
+  }
+  public var cameraCoolTimeMin: Swift::Int {
+    get async
+  }
+  public var cameraLedIntensityAdjustable: Swift::Bool {
+    get async
+  }
+  public var cameraLedIntensityMax: Swift::Int {
+    get async
+  }
+  public var cameraFocusInfo: MedWandSDK::FocusInfo? {
+    get async
+  }
+  public var cameraFocusMode: MedWandSDK::FocusMode {
+    get async
+  }
+  public var cameraLastError: Swift::String? {
+    get async
+  }
+  public func cameraBmpFromCapture(bytes: Foundation::Data) async -> Swift::String?
+  public func cameraImageFromFrame(bytes: Foundation::Data) async -> sending CoreGraphics::CGImage?
+  public func cameraImageFromFrame(bytes: Foundation::Data, targetWidth: Swift::Int, targetHeight: Swift::Int) async -> sending CoreGraphics::CGImage?
+  public func cameraMove(incrementLeft: Swift::Int?, incrementTop: Swift::Int?) async
+  public func cameraZoom(increment: Swift::Int) async
+  public func cameraRadius(increment: Swift::Int) async
+  public func cameraReset() async
+  @discardableResult
+  public func cameraSetFocusMode(_ focusMode: MedWandSDK::FocusMode, resetLastValue: Swift::Bool) async -> Swift::Bool
+  @discardableResult
+  public func cameraSetFocusValue(_ focusValue: Swift::Double) async -> Swift::Bool
+  public var hasValidEcg: Swift::Bool {
+    get
+  }
+  public var ecg: (any MedWandSDK::EcgModule)? {
+    get
+  }
+  public var ecgRecordedData: [Swift::Double]? {
+    get async
+  }
+  public func setEcgLayer(_ layer: MedWandSDK::ECGLayerHandle?) async throws
+  public func ecgLayerResized(width: Swift::Int, height: Swift::Int) async
+  public func ecgBmpFromCapture(bytes: Foundation::Data) async -> Swift::String?
+  @_semantics("defaultActor") nonisolated final public var unownedExecutor: _Concurrency::UnownedSerialExecutor {
+    get
+  }
+}
+public struct TipMaskInfo : Swift::Sendable, Swift::Equatable {
+  public let focusMode: MedWandSDK::FocusMode
+  public let focusValue: Swift::Double
+  public let centerLeftPercent: Swift::Int
+  public let centerTopPercent: Swift::Int
+  public let radius: Swift::Int
+  public let zoom: Swift::Int
+  public static func == (a: MedWandSDK::TipMaskInfo, b: MedWandSDK::TipMaskInfo) -> Swift::Bool
+}
+public protocol CameraModule : AnyObject, Swift::Sendable {
+  var frameReady: (@Sendable (Foundation::Data) -> Swift::Void)? { get set }
+  var recordedFrameReady: (@Sendable (Foundation::Data) -> Swift::Void)? { get set }
+  func imageFromFrame(_ bytes: Foundation::Data, targetWidth: Swift::Int?, targetHeight: Swift::Int?) async -> sending CoreGraphics::CGImage?
+}
+extension MedWandSDK::CameraModule {
+  public func imageFromFrame(_ bytes: Foundation::Data) async -> sending CoreGraphics::CGImage?
+}
+public protocol CameraPreviewTarget : Swift::Sendable {
+}
+public struct CameraLayerHandle : MedWandSDK::CameraPreviewTarget, @unchecked Swift::Sendable {
+  public let layer: QuartzCore::CALayer
+  public init(layer: QuartzCore::CALayer)
+}
+public protocol EcgModule : AnyObject, Swift::Sendable {
+  var recordedStripReady: (@Sendable (Foundation::Data) -> Swift::Void)? { get set }
+  func getRecordedData() async -> [Swift::Double]?
+  func bitmapFromCapture(bytes: Foundation::Data) async -> Swift::String
+}
+public struct ECGLayerHandle : @unchecked Swift::Sendable {
+  public let layer: QuartzCore::CALayer
+  public init(layer: QuartzCore::CALayer)
+}
+public protocol StethoscopeModule : AnyObject, Swift::Sendable {
+  var frameReady: (@Sendable (Foundation::Data) -> Swift::Void)? { get set }
+  var recordedFramesReady: (@Sendable (Foundation::Data) -> Swift::Void)? { get set }
+}
+extension AVFAudio::AVAudioSession {
+  public enum AudioConfigError : Swift::Error {
+    case failedToDeactivateAudioSession(any Swift::Error)
+    case failedToSetCategory(any Swift::Error)
+    case failedToSetPreferredSampleRate(any Swift::Error)
+    case failedToActivateAudioSession(any Swift::Error)
+    case failedToSetPreferredInput(any Swift::Error)
+  }
+}
+@_hasMissingDesignatedInitializers final public class MWiPadOSSerialPortProvider : MedWandSDK::SerialPortProvider, Swift::Sendable {
+  final public var isMedWandPluggedIn: Swift::Bool {
+    get
+  }
+  final public var portsConnected: _Concurrency::AsyncStream<Swift::Int> {
+    get
+  }
+  final public var portsDisconnected: _Concurrency::AsyncStream<Swift::Int> {
+    get
+  }
+  public init() async
+  final public func findFirstDevice() -> (any MedWandSDK::SerialPort)?
+  final public func waitForMedWandPluginEvent() async throws -> Swift::Bool
+  final public func waitForMedWandUnplugEvent() async throws -> Swift::Bool
+  @objc deinit
+}
+final public class SendableBox<Value> : Swift::Sendable where Value : Swift::Sendable {
+  public init(_ value: Value)
+  final public var value: Value {
+    get
+    set
+  }
+  @objc deinit
+}
+public protocol SerialPort : AnyObject, Swift::Sendable {
+  var isOpen: Swift::Bool { get async }
+  var name: Swift::String { get }
+  var productId: Swift::String? { get async }
+  var vendorId: Swift::String? { get async }
+  var dataReadyStream: _Concurrency::AsyncThrowingStream<(Swift::Int, Swift::Int), any Swift::Error> { get }
+  func close() async
+  func open() async throws
+  func readString(timeout: Swift::Duration, quiet: Swift::Duration) async -> Swift::String
+  func readBytes(count: Swift::Int, timeout: Swift::Duration) async -> Foundation::Data
+  func discardInput() async
+  func send(_ data: Foundation::Data) async throws
+  func send(_ command: Swift::String) async throws
+}
+public protocol SerialPortProvider {
+  var isMedWandPluggedIn: Swift::Bool { get }
+  var portsConnected: _Concurrency::AsyncStream<Swift::Int> { get }
+  var portsDisconnected: _Concurrency::AsyncStream<Swift::Int> { get }
+  func findFirstDevice() throws -> (any MedWandSDK::SerialPort)?
+  func waitForMedWandPluginEvent() async throws -> Swift::Bool
+  func waitForMedWandUnplugEvent() async throws -> Swift::Bool
+}
+public struct Version : Swift::Equatable, Swift::Hashable, Swift::Sendable {
+  public let major: Swift::Int
+  public let minor: Swift::Int
+  public let patch: Swift::Int
+  public let build: Swift::Int
+  public init(_ major: Swift::Int, _ minor: Swift::Int = 0, _ patch: Swift::Int = 0, _ build: Swift::Int = 0)
+  public init(versionString: Swift::String) throws
+  public static func == (a: MedWandSDK::Version, b: MedWandSDK::Version) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+extension MedWandSDK::Version : Swift::Comparable {
+  public static func < (lhs: MedWandSDK::Version, rhs: MedWandSDK::Version) -> Swift::Bool
+}
+extension MedWandSDK::Version : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension MedWandSDK::CameraMode : Swift::Hashable {}
+extension MedWandSDK::MedWandDeviceState : Swift::Hashable {}
+extension MedWandSDK::StethoscopeFilter : Swift::Hashable {}
+extension MedWandSDK::MedWandGeneration : Swift::Hashable {}
+extension MedWandSDK::LicenseState : Swift::Hashable {}
+extension MedWandSDK::MedWandReadingState : Swift::Hashable {}
+extension MedWandSDK::MedWandSensor : Swift::Hashable {}
+extension MedWandSDK::MedWandSensor : Swift::RawRepresentable {}
+extension MedWandSDK::UpdaterState : Swift::Hashable {}
+extension MedWandSDK::FocusMode : Swift::Hashable {}
+extension MedWandSDK::MicrophoneMode : Swift::Hashable {}

@@ -2,7 +2,9 @@ import Foundation
 import CoreGraphics
 import QuartzCore
 import MedWandSDK
-import os.log
+import Network
+import UIKit
+import os
 
 /// The composition root: owns the `MedWandController`, the connection lifecycle, and the selected workflow.
 ///
@@ -19,6 +21,10 @@ import os.log
 ///   deliver to the right view model (see below).
 /// - **Workflow switching.** ``selectWorkflow(_:)`` deactivates the current workflow's view model and activates the
 ///   new one.
+/// - **Firmware.** After connecting, ``connectAndInitialize()`` asks the SDK at most once a day whether the MedWand needs
+///   a firmware update; `connect()` also reports a MedWand left in bootloader mode. Either
+///   way ``firmwareUpdateOffer`` is set and the user is asked. ``updateFirmware()`` shuts the controller down and runs a
+///   `FirmwareController`; afterwards ``successor``, a new view model with a new controller, takes over and reconnects.
 ///
 /// ## Data flow
 ///
@@ -33,6 +39,8 @@ import os.log
 final class AppViewModel: ObservableObject {
     /// The SDK controller that every workflow talks to.
     let controller: MedWandController
+    /// The serial port provider the controller uses, kept for the firmware updater and the controller that replaces this one.
+    private let provider: MWiPadOSSerialPortProvider
 
     let logger = Logger.init(subsystem: "SampleSwiftUIApp", category: "generic")
 
@@ -44,7 +52,7 @@ final class AppViewModel: ObservableObject {
     @Published var deviceState: MedWandDeviceState = .notConnected
     /// Text for the status bar and the connecting screen.
     @Published var statusMessage = "Starting…"
-    /// What the Windows sample shows after connecting: the app and the device, read once per connect. `nil` when not connected.
+    /// Text shown after connecting: the app and the device, read once per connect. `nil` when not connected.
     /// The main screen's placeholder shows ``DeviceInformation/text``.
     @Published var deviceInformation: DeviceInformation?
     /// `true` after a complete connect and initialize; `false` again after ``disconnect()`` or an unplug.
@@ -56,6 +64,18 @@ final class AppViewModel: ObservableObject {
     /// the main screen's status bar. It stays until the user's next action: any tap on the main screen, or selecting a
     /// workflow. See ``dismissDeviceError()``.
     @Published var deviceError: String?
+
+    /// A firmware update the MedWand needs, which the user is asked to install. `nil` when there is none to offer.
+    @Published var firmwareUpdateOffer: FirmwareUpdateOffer?
+    /// `true` while a firmware update runs. The connecting screen shows its stage and progress in ``statusMessage``.
+    @Published private(set) var isUpdatingFirmware = false
+    /// The outcome of the last firmware update, shown until the user dismisses it with ``finishFirmwareUpdate()``.
+    @Published var firmwareUpdateResult: String?
+    /// The view model that replaces this one after a firmware update: a new controller on the same provider. The app's
+    /// root view swaps it in, and it connects by itself.
+    @Published private(set) var successor: AppViewModel?
+    /// `true` for a ``successor``: it connects as soon as it is shown, without the BETA notice.
+    let connectsWhenShown: Bool
 
     /// Which workflows the toolbar lets the user select. Set at the end of ``connectAndInitialize()``.
     @Published var toolbarEnabled: [Workflow: Bool] = [
@@ -96,15 +116,18 @@ final class AppViewModel: ObservableObject {
     // diagnostic ("default argument cannot be both main actor-isolated and
     // actor-isolated") — a quirk of how lazy-property initializers are
     // isolation-checked, not a real data race.
-    private init(controller: MedWandController) {
+    private init(controller: MedWandController, provider: MWiPadOSSerialPortProvider, connectsWhenShown: Bool = false) {
         self.controller = controller
+        self.provider = provider
+        self.connectsWhenShown = connectsWhenShown
+        self.startupNoticeAccepted = connectsWhenShown
         thermometerViewModel = SimpleSensorViewModel(
             start: { await controller.startThermometer() },
-            stop: { try await controller.stopSensor() }
+            stop: { await controller.stopSensor() }
         )
         pulseOximeterViewModel = SimpleSensorViewModel(
             start: { await controller.startPulseOximeter() },
-            stop: { try await controller.stopSensor() }
+            stop: { await controller.stopSensor() }
         )
         stethoscopeViewModel = StethoscopeViewModel(controller: controller)
         cameraViewModel = CameraViewModel(controller: controller)
@@ -115,7 +138,7 @@ final class AppViewModel: ObservableObject {
     static func create() async -> AppViewModel {
         let provider = await MWiPadOSSerialPortProvider()
         let controller = MedWandController(serialPortProvider: provider)
-        return AppViewModel(controller: controller)
+        return AppViewModel(controller: controller, provider: provider)
     }
 
     /// Connects to the MedWand and prepares it for use. Called after the BETA notice is accepted, and again by Retry.
@@ -144,9 +167,35 @@ final class AppViewModel: ObservableObject {
             return
         }
 
+        // A MedWand in bootloader mode (an interrupted update leaves it there): `connect()` reported
+        // `.firmwareUpdateRequired` on `onDeviceError`, which sets `firmwareUpdateOffer`.
+        if await controller.deviceState == .firmwareUpdateRequired {
+            statusMessage = "The MedWand needs a firmware update."
+            return
+        }
+
         guard await controller.isConnected else {
             connectionError = "MedWand not found. Please connect your MedWand and try again."
             return
+        }
+
+        // After connecting, ask whether the firmware needs updating; at most once a day for each MedWand.
+        // The SDK returns normally both when the firmware is current and when the server cannot be reached,
+        // so a check counts only when the iPad had a network connection.
+        let deviceId = await controller.deviceId
+        if FirmwareCheckSchedule.isDue(for: deviceId) {
+            statusMessage = "Checking the MedWand's firmware…"
+            let isOnline = await NetworkStatus.isAvailable()
+            do {
+                try await controller.checkFirmwareVersion()
+                if isOnline { FirmwareCheckSchedule.recordCheck(for: deviceId) }
+            } catch let error as MedWandDeviceError {
+                if case .firmwareUpdateRequired(let current, let required) = error.code {
+                    firmwareUpdateOffer = FirmwareUpdateOffer(current: current, required: required, deviceId: deviceId)
+                    statusMessage = "The MedWand needs a firmware update."
+                    return
+                }
+            } catch {}
         }
 
         statusMessage = "Initializing MedWand…"
@@ -188,9 +237,8 @@ final class AppViewModel: ObservableObject {
         statusMessage = information.summary
     }
 
-    /// Reads the app's and the device's details once, in the order and with the names the Windows sample uses
-    /// (`DeviceInformation()` and `GeneralStatus`). Windows' `IsBootloaderMode` and `LastFirmwareCheckDate` are left out: the
-    /// iPadOS SDK has no firmware subsystem. A value that is missing or blank reads "unknown".
+    /// Reads the app and the device details once, in the order and with the names the Windows sample uses
+    /// (`DeviceInformation()` and `GeneralStatus`). A value that is missing or blank reads "unknown".
     private func readDeviceInformation() async -> DeviceInformation {
         func shown(_ value: String?) -> String {
             let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -205,6 +253,10 @@ final class AppViewModel: ObservableObject {
         let udi = shown(await controller.udi)
         let firmware = await controller.firmwareVersion?.description ?? "unknown"
         let generation = await controller.generation.displayName
+        let isBootloaderMode = await controller.isBootloaderMode()
+        let lastFirmwareCheck = FirmwareCheckSchedule.lastCheck(for: await controller.deviceId).map {
+            $0.formatted(date: .abbreviated, time: .shortened)
+        } ?? "never"
 
         let text = """
         Application Information:
@@ -223,7 +275,9 @@ final class AppViewModel: ObservableObject {
         DeviceState: \(await controller.deviceState)
         IsConnected: \(await controller.isConnected)
         IsInitialized: \(await controller.isInitialized)
+        IsBootloaderMode: \(isBootloaderMode)
         InstalledFirmware: \(firmware)
+        LastFirmwareCheckDate: \(lastFirmwareCheck)
         Generation: \(generation)
         Camera: \(shown(await controller.cameraModel))
         """
@@ -246,7 +300,7 @@ final class AppViewModel: ObservableObject {
         cameraViewModel.deactivate()
         ecgViewModel.deactivate()
 
-        try? await controller.stopSensor()
+        await controller.stopSensor()
         await controller.disconnect()
         await controller.shutdown()
 
@@ -276,6 +330,76 @@ final class AppViewModel: ObservableObject {
         toolbarEnabled = toolbarEnabled.mapValues { _ in false }
         statusMessage = "MedWand disconnected."
         connectionError = "MedWand disconnected. Plug it back in and tap Retry."
+    }
+
+    // MARK: - Firmware update
+
+    /// The user declined the firmware update. The app stays disconnected; Retry connects and asks again.
+    func declineFirmwareUpdate() {
+        firmwareUpdateOffer = nil
+        connectionError = "The MedWand needs a firmware update before it can be used. Tap Retry to be asked again."
+    }
+
+    /// The user accepted the firmware update: takes the offer and starts ``updateFirmware(_:)``.
+    func acceptFirmwareUpdate() {
+        guard let offer = firmwareUpdateOffer, !isUpdatingFirmware else { return }
+        firmwareUpdateOffer = nil
+        Task { await updateFirmware(offer) }
+    }
+
+    /// Installs the offered firmware: shuts the controller down (the updater needs the MedWand to itself), runs a
+    /// `FirmwareController` while showing its stage and progress, and keeps the screen awake meanwhile. The outcome goes to
+    /// ``firmwareUpdateResult``; ``finishFirmwareUpdate()`` then hands over to a new controller.
+    private func updateFirmware(_ offer: FirmwareUpdateOffer) async {
+        guard !isUpdatingFirmware else { return }
+        connectionError = nil
+        isUpdatingFirmware = true
+        isShuttingDown = true
+        statusMessage = "Firmware update starting…"
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = false }
+
+        await controller.shutdown()
+
+        let updater = FirmwareController(serialPortProvider: provider)
+        let (events, eventsOut) = AsyncStream.makeStream(of: FirmwareEvent.self)
+        updater.firmwareStateChanged = { eventsOut.yield(.state($0)) }
+        updater.firmwareProgressChanged = { eventsOut.yield(.progress($0)) }
+        updater.firmwareError = { eventsOut.yield(.error($0.message)) }
+        updater.deviceErrorReceived = { eventsOut.yield(.error($0.message)) }
+
+        // As the Windows sample shows it: "<stage>(<percent>%)".
+        let reader = Task { @MainActor in
+            var stage = "Initializing"
+            var failure: String?
+            for await event in events {
+                switch event {
+                case .state(let state): stage = state.displayName
+                case .progress(let percent): statusMessage = "Firmware update: \(stage) (\(percent)%). Do not disconnect your MedWand."
+                case .error(let message): failure = message
+                }
+            }
+            return failure
+        }
+
+        let installed = await updater.start()
+        await updater.shutdown()
+        eventsOut.finish()
+        let failure = await reader.value
+
+        if installed, let deviceId = offer.deviceId { FirmwareCheckSchedule.recordCheck(for: deviceId) }
+        isUpdatingFirmware = false
+        statusMessage = installed ? "Firmware updated." : "Firmware update failed."
+        firmwareUpdateResult = installed
+            ? "Version \(offer.required) is installed."
+            : "The firmware update did not complete\(failure.map { ": \($0)" } ?? ".") Tap OK to connect and try again."
+    }
+
+    /// Hands over to a new view model with a new controller, which connects to the MedWand.
+    func finishFirmwareUpdate() {
+        firmwareUpdateResult = nil
+        successor = AppViewModel(controller: MedWandController(serialPortProvider: provider), provider: provider,
+                                 connectsWhenShown: true)
     }
 
     /// Clears the device error. Called on the user's next action, so a message about something that went wrong does not
@@ -352,6 +476,15 @@ final class AppViewModel: ObservableObject {
             },
             Task {
                 for await error in errors {
+                    // `connect()` reports a MedWand in bootloader mode this way: offer the update instead of an error.
+                    if case .firmwareUpdateRequired(let current, let required) = error.code {
+                        // A MedWand in bootloader mode cannot say its id.
+                        firmwareUpdateOffer = FirmwareUpdateOffer(current: current, required: required, deviceId: nil)
+                        continue
+                    }
+                    // A MedWand that is unplugged while connected raises `.serialPortClosedError` as well as the `.notConnected`
+                    // state. `handleDeviceLost()` shows its own message for that, and a late error here would replace it.
+                    if error.code == .serialPortClosedError, !isConnected { continue }
                     // While connecting, the error belongs to the connecting screen. Once connected it is shown in the
                     // main screen's status bar until the user's next action.
                     let message = error.message.isEmpty ? "\(error.code)" : error.message
@@ -402,11 +535,12 @@ extension LicenseState: @retroactive CustomStringConvertible {
         case .expiring: "License is expiring."
         case .invalid: "License is invalid."
         case .invalidFeature: "Invalid license feature."
+        @unknown default: "License state is not recognized."
         }
     }
 }
 
-/// The app and device details the Windows sample shows after connecting.
+/// The app and device details shown after connecting.
 struct DeviceInformation {
     /// The multi-line block shown in the placeholder area.
     let text: String
@@ -421,6 +555,95 @@ extension MedWandGeneration {
         case .generation1: "Generation 1"
         case .generation2: "Generation 2"
         case .unknown, .notReady: "unknown"
+        @unknown default: "unknown"
+        }
+    }
+}
+
+/// A firmware update the MedWand needs: the version it has (`0.0.0.0` in bootloader mode), the one to install, and the
+/// MedWand's id (`nil` in bootloader mode), so a successful update counts as that MedWand's check.
+struct FirmwareUpdateOffer: Equatable {
+    let current: Version
+    let required: Version
+    let deviceId: String?
+
+    /// What the sample asks before updating.
+    var message: String {
+        "Firmware update required from \(current) to \(required). Do not disconnect your MedWand."
+    }
+}
+
+/// What the firmware updater reports, in the order it reports it.
+private enum FirmwareEvent: Sendable {
+    case state(UpdaterState)
+    case progress(Int)
+    case error(String)
+}
+
+/// When each MedWand's firmware was last checked, so the check runs at most once a day for each. The dates are kept by
+/// device id: a check of one MedWand says nothing about another. (The Windows sample keeps one date for the app, as
+/// "MedWandFirmwareCheckDate".) Your MedWand contract says how often to check.
+enum FirmwareCheckSchedule {
+    private static let key = "MedWandFirmwareCheckDates"
+    private static let interval: TimeInterval = 24 * 60 * 60
+
+    private static var dates: [String: Date] {
+        get { UserDefaults.standard.dictionary(forKey: key) as? [String: Date] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+
+    /// When the MedWand with `deviceId` was last checked, or `nil`. Always `nil` for an empty id.
+    static func lastCheck(for deviceId: String) -> Date? {
+        deviceId.isEmpty ? nil : dates[deviceId]
+    }
+
+    /// Whether the MedWand with `deviceId` is due a check: never checked, or not in the last day. Always due for an empty id.
+    static func isDue(for deviceId: String) -> Bool {
+        guard let last = lastCheck(for: deviceId) else { return true }
+        return Date().timeIntervalSince(last) > interval
+    }
+
+    /// Records a completed check of the MedWand with `deviceId`. Does nothing for an empty id.
+    static func recordCheck(for deviceId: String) {
+        guard !deviceId.isEmpty else { return }
+        dates[deviceId] = Date()
+    }
+}
+
+/// Whether the iPad has a network connection now. It does not show that the firmware server answered; the SDK does not report that.
+enum NetworkStatus {
+    static func isAvailable() async -> Bool {
+        await withCheckedContinuation { continuation in
+            let monitor = NWPathMonitor()
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            monitor.pathUpdateHandler = { path in
+                // The handler can run more than once before `cancel()` takes effect; resume only the first time.
+                let isFirst = resumed.withLock { done in
+                    defer { done = true }
+                    return !done
+                }
+                guard isFirst else { return }
+                monitor.cancel()
+                continuation.resume(returning: path.status == .satisfied)
+            }
+            monitor.start(queue: DispatchQueue(label: "SampleSwiftUIApp.NetworkStatus"))
+        }
+    }
+}
+
+extension UpdaterState {
+    /// The stage's name as the Windows sample shows it.
+    var displayName: String {
+        switch self {
+        case .reconnecting: "Reconnecting"
+        case .initializing: "Initializing"
+        case .erasing: "Erasing"
+        case .programming: "Programming"
+        case .reading: "Reading"
+        case .verifying: "Verifying"
+        case .committing: "Committing"
+        case .complete: "Complete"
+        @unknown default: "Updating"
         }
     }
 }

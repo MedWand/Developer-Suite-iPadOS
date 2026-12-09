@@ -15,6 +15,9 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State var showExitConfirmation: Bool = false
 
+    /// Puts a new view model in this one's place (after a firmware update). Supplied by the app's root scene.
+    var replaceAppViewModel: (AppViewModel) -> Void = { _ in }
+
     var body: some View {
         Group {
             if !appViewModel.startupNoticeAccepted {
@@ -32,6 +35,31 @@ struct ContentView: View {
             if newPhase == .background && appViewModel.isConnected {
                 Task { await appViewModel.disconnect() }
             }
+        }
+        // A view model that replaces another after a firmware update connects as soon as it is shown.
+        .task {
+            if appViewModel.connectsWhenShown { await appViewModel.connectAndInitialize() }
+        }
+        .onChange(of: appViewModel.successor == nil) { _, hasNoSuccessor in
+            if !hasNoSuccessor, let successor = appViewModel.successor { replaceAppViewModel(successor) }
+        }
+        // The buttons decide what happens; the alerts close when the offer or the result is cleared.
+        .alert("MedWand Firmware Update", isPresented: Binding(
+            get: { appViewModel.firmwareUpdateOffer != nil },
+            set: { _ in }
+        )) {
+            Button("Update") { appViewModel.acceptFirmwareUpdate() }
+            Button("Not Now", role: .cancel) { appViewModel.declineFirmwareUpdate() }
+        } message: {
+            Text(appViewModel.firmwareUpdateOffer?.message ?? "")
+        }
+        .alert("MedWand Firmware Update", isPresented: Binding(
+            get: { appViewModel.firmwareUpdateResult != nil },
+            set: { _ in }
+        )) {
+            Button("OK") { appViewModel.finishFirmwareUpdate() }
+        } message: {
+            Text(appViewModel.firmwareUpdateResult ?? "")
         }
     }
 
@@ -57,7 +85,7 @@ struct ContentView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AndroidPalette.controlDark)
+        .background(AppPalette.controlDark)
     }
 
     /// The main screen once the MedWand is connected.
@@ -68,7 +96,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             statusBar
         }
-        .background(AndroidPalette.controlDark)
+        .background(AppPalette.controlDark)
         // The next tap anywhere on the main screen is "the next user action": it clears a device error. An error caused
         // by a tap arrives after it, so it appears and then stays until the following tap.
         .simultaneousGesture(TapGesture().onEnded { appViewModel.dismissDeviceError() })
@@ -115,7 +143,7 @@ struct ContentView: View {
             }
         }
         .frame(height: 122)
-        .background(AndroidPalette.control)
+        .background(AppPalette.control)
     }
 
     /// An icon-only button, drawn at 35% opacity and disabled when `enabled` is `false`.
@@ -149,8 +177,7 @@ struct ContentView: View {
         }
     }
 
-    // Shown in the content area before any workflow is selected: the hint, and the app and device details the Windows
-    // sample shows. The text can be selected and copied.
+    // Shown in the content area before any workflow is selected. The text can be selected and copied.
     private var placeholderView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -167,7 +194,7 @@ struct ContentView: View {
             .padding(15)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AndroidPalette.actionButtonDisabled)
+        .background(AppPalette.actionButtonDisabled)
     }
 
     /// A single line at the bottom of the main screen: the connection error or the device error, in red, if there is one;
@@ -176,13 +203,13 @@ struct ContentView: View {
         HStack {
             let error = appViewModel.connectionError ?? appViewModel.deviceError
             Text(error ?? appViewModel.statusMessage)
-                .foregroundStyle(error == nil ? AndroidPalette.control : .red)
+                .foregroundStyle(error == nil ? AppPalette.control : .red)
             Spacer()
         }
         .font(.system(size: 16))
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .frame(height: 50)
-        .background(AndroidPalette.controlDarkDark)
+        .background(AppPalette.controlDarkDark)
     }
 }

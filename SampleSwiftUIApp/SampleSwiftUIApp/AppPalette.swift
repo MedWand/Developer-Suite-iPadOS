@@ -5,7 +5,7 @@ import SwiftUI
 /// These are plain `Color` constants, not semantic or dynamic colors, so the UI looks the same whatever the iPad's
 /// light/dark appearance setting is. Names follow the role of a color (a control face, a title-bar highlight, an
 /// action-button state) rather than its hue.
-enum AndroidPalette {
+enum AppPalette {
     /// Text on a light control or panel.
     static let controlText = Color.black
     /// Text on a dark control or panel: readings and labels on dark backgrounds.

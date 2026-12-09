@@ -16,7 +16,7 @@ struct StethoscopeView: View {
             VStack(spacing: 16) {
                 Text("Mode")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(AndroidPalette.controlTextHighlight)
+                    .foregroundStyle(AppPalette.controlTextHighlight)
                 HStack(spacing: 12) {
                     ForEach(Self.modes, id: \.self) { mode in
                         modeButton(mode)
@@ -44,11 +44,11 @@ struct StethoscopeView: View {
         } label: {
             Text(label(for: mode))
                 .font(.system(size: 14))
-                .foregroundStyle(AndroidPalette.controlText)
+                .foregroundStyle(AppPalette.controlText)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
         }
-        .background(viewModel.mode == mode ? AndroidPalette.buttonFace : AndroidPalette.control)
+        .background(viewModel.mode == mode ? AppPalette.buttonFace : AppPalette.control)
         .disabled(viewModel.actionState == .disabled)
     }
 
@@ -58,6 +58,7 @@ struct StethoscopeView: View {
         case .heart: return "Heart"
         case .lungs: return "Lungs"
         case .bowel: return "Bowel"
+        @unknown default: return "Unknown"
         }
     }
 }

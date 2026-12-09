@@ -72,7 +72,7 @@ final class EcgViewModel: ObservableObject {
         if actionState == .busy {
             Task { await controller.stopRecording() }
         }
-        Task { try? await controller.stopSensor() }
+        Task { await controller.stopSensor() }
         actionState = .idle
         updateStatus("Not Monitoring")
     }

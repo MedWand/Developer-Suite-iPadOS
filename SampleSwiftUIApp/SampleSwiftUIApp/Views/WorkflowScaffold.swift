@@ -8,7 +8,7 @@ import SwiftUI
 /// is the color behind the content: dark gray by default, black for the camera.
 struct WorkflowScaffold<Content: View, ActionButton: View>: View {
     let title: String
-    var contentBackground: Color = AndroidPalette.controlDarkDark
+    var contentBackground: Color = AppPalette.controlDarkDark
     let statusMessage: String
     @ViewBuilder let content: () -> Content
     @ViewBuilder let actionButton: () -> ActionButton
@@ -31,23 +31,23 @@ struct WorkflowScaffold<Content: View, ActionButton: View>: View {
         HStack {
             Text(title)
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(AndroidPalette.buttonHighlight)
+                .foregroundStyle(AppPalette.buttonHighlight)
             Spacer()
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .frame(height: 50)
-        .background(AndroidPalette.highlight)
+        .background(AppPalette.highlight)
     }
 
     /// The line under the content that shows the workflow's status message.
     private var statusBar: some View {
         Text(statusMessage)
             .font(.system(size: 16))
-            .foregroundStyle(AndroidPalette.controlText)
+            .foregroundStyle(AppPalette.controlText)
             .frame(maxWidth: .infinity)
             .frame(height: 50)
-            .background(AndroidPalette.buttonFace)
+            .background(AppPalette.buttonFace)
     }
 }
 
@@ -71,9 +71,9 @@ struct WorkflowActionButton: View {
 
     private var color: Color {
         switch state {
-        case .idle: AndroidPalette.actionButtonIdle
-        case .busy: AndroidPalette.actionButtonBusy
-        case .disabled: AndroidPalette.actionButtonDisabled
+        case .idle: AppPalette.actionButtonIdle
+        case .busy: AppPalette.actionButtonBusy
+        case .disabled: AppPalette.actionButtonDisabled
         }
     }
 }
@@ -86,9 +86,9 @@ struct ReadingBorder: View {
     var body: some View {
         Text(text)
             .font(.system(size: 64))
-            .foregroundStyle(AndroidPalette.controlTextHighlight)
+            .foregroundStyle(AppPalette.controlTextHighlight)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(AndroidPalette.controlDarkDark)
+            .background(AppPalette.controlDarkDark)
     }
 }

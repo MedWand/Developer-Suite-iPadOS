@@ -40,11 +40,16 @@ USBCDCInterface::USBCDCInterface(CDCDriver *driver,
                                  const IOUSBConfigurationDescriptor *configDesc)
 :
 driver(driver),
-controlPipe{nullptr},
-controlDataBuffer{nullptr},
-controlInterface{nullptr},
-dataInterface{nullptr}
+device(device),
+configurationDescription(configDesc)
 {
+    connectionLock = IOLockAlloc();
+
+    // The configuration descriptor is kept, and freed by the destructor, even when this is not a CDC configuration.
+    if (configDesc == nullptr) {
+        return;
+    }
+
     // We should find two interfaces, the CDC class communication interface, and the CDC class data interface
     // The communication interface should have a single interrupt IN endpoint
     // The data interface should have both bulk IN and bulk OUT endpoints
@@ -128,9 +133,6 @@ dataInterface{nullptr}
         return;
     }
     
-    this->device = device;
-    this->configurationDescription = configDesc;
-    
     this->controlInterfaceDesc = controlInterfaceDesc;
     this->controlEndpoint = controlEndpoint;
     
@@ -141,7 +143,7 @@ dataInterface{nullptr}
 
 USBCDCInterface::~USBCDCInterface()
 {
-    OSObjectSafeReleaseNULL(driver);
+    // `driver` and `device` are not released: this object never retained them.
     OSObjectSafeReleaseNULL(controlInterface);
     OSObjectSafeReleaseNULL(dataInterface);
     OSObjectSafeReleaseNULL(controlPipe);
@@ -152,6 +154,15 @@ USBCDCInterface::~USBCDCInterface()
     OSObjectSafeReleaseNULL(readDataBuffer);
     OSObjectSafeReleaseNULL(writeDataBuffer);
     OSObjectSafeReleaseNULL(readAction);
+
+    if (configurationDescription != nullptr) {
+        IOUSBHostFreeDescriptor(configurationDescription);
+        configurationDescription = nullptr;
+    }
+    if (connectionLock != nullptr) {
+        IOLockFree(connectionLock);
+        connectionLock = nullptr;
+    }
 }
 
 kern_return_t USBCDCInterface::configure_device()
@@ -280,10 +291,7 @@ kern_return_t USBCDCInterface::openDataEndpoints()
         return result;
     }
     this->readAction = readAction;
-    result = pollForData(); // Start reading
-    if (result != kIOReturnSuccess) {
-        return result;
-    }
+    // Reading starts when an app connects: see appConnected().
     
     return result;
 }
@@ -320,25 +328,93 @@ IOBufferMemoryDescriptor *USBCDCInterface::GetReadBuffer(IOReturn status,
 
 kern_return_t USBCDCInterface::pollForData()
 {
+    if (stopping || !isAppConnected() || readPipe == nullptr || readDataBuffer == nullptr || readAction == nullptr) {
+        return kIOReturnNotReady;
+    }
     auto result = readPipe->AsyncIO(readDataBuffer, kReceivedDataSegmentSize, readAction, 100);
+    if (result == kIOReturnSuccess) {
+        readPending = true;
+    }
     return result;
 }
 
-kern_return_t USBCDCInterface::close()
+void USBCDCInterface::appConnected(void *client)
+{
+    IOLockLock(connectionLock);
+    if (!stopping) {
+        __atomic_store_n(&connectedClient, client, __ATOMIC_SEQ_CST);
+        // A failure here does not refuse the connection: the MedWand may already be gone, and sends then fail.
+        kern_return_t result = setDTRHigh(true);
+        if (result != kIOReturnSuccess) {
+            os_log(OS_LOG_DEFAULT, "[USBCDCInterface] Unable to raise DTR: 0x%08x", result);
+        }
+        // A read started for an earlier connection may still be outstanding; its completion then carries on reading.
+        if (!readPending) {
+            result = pollForData();
+            if (result != kIOReturnSuccess) {
+                os_log(OS_LOG_DEFAULT, "[USBCDCInterface] Unable to start reading: 0x%08x", result);
+            }
+        }
+    }
+    IOLockUnlock(connectionLock);
+}
+
+void USBCDCInterface::appDisconnected(void *client)
+{
+    IOLockLock(connectionLock);
+    if (!stopping && __atomic_load_n(&connectedClient, __ATOMIC_SEQ_CST) == client) {
+        // The outstanding read completes within its 100 ms timeout and is not started again. It is not aborted, which
+        // could also end a read for the next connection.
+        __atomic_store_n(&connectedClient, static_cast<void *>(nullptr), __ATOMIC_SEQ_CST);
+        kern_return_t result = setDTRHigh(false);
+        if (result != kIOReturnSuccess) {
+            os_log(OS_LOG_DEFAULT, "[USBCDCInterface] Unable to lower DTR: 0x%08x", result);
+        }
+    }
+    IOLockUnlock(connectionLock);
+}
+
+bool USBCDCInterface::isAppConnected()
+{
+    return __atomic_load_n(&connectedClient, __ATOMIC_SEQ_CST) != nullptr;
+}
+
+void USBCDCInterface::noteReadCompleted()
+{
+    readPending = false;
+}
+
+kern_return_t USBCDCInterface::stop()
 {
     kern_return_t result = kIOReturnSuccess;
 
-    os_log(OS_LOG_DEFAULT, "[USBCDCInterface] close");
+    os_log(OS_LOG_DEFAULT, "[USBCDCInterface] stop");
 
-//    if (controlInterface != nullptr) {
-//        result = controlInterface->Close(device, 0);
-//    }
-    
+    // No read is started after this, and the pending one completes with kIOReturnAborted. A connection that closes at
+    // the same time changes nothing. Errors are ignored: the device may already be gone.
+    IOLockLock(connectionLock);
+    stopping = true;
+    __atomic_store_n(&connectedClient, static_cast<void *>(nullptr), __ATOMIC_SEQ_CST);
+    IOLockUnlock(connectionLock);
+    if (readPipe != nullptr) {
+        readPipe->Abort(kIOUSBAbortAsynchronous, kIOReturnAborted, driver);
+    }
+
     if (dataInterface != nullptr) {
         result = dataInterface->Close(driver, 0);
     }
-    
+
     return result;
+}
+
+bool USBCDCInterface::isStopping()
+{
+    return stopping;
+}
+
+OSAction *USBCDCInterface::getReadAction()
+{
+    return readAction;
 }
 
 #pragma mark - Private
@@ -406,6 +482,7 @@ kern_return_t USBCDCInterface::updateControlLinesState()
 
 bool USBCDCInterface::is_valid()
 {
+    if (connectionLock == nullptr) { return false; }
     if (controlInterfaceDesc == nullptr) { return false; }
     if (controlEndpoint == nullptr) { return false; }
     if (dataInterfaceDesc == nullptr) { return false; }
